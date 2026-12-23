@@ -1,0 +1,6 @@
+_backup_khac/
+screenshots/
+winapp_devices.json
+winapp_settings.json
+*.new
+_ducconview_update.bat

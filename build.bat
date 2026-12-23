@@ -1,0 +1,3 @@
+@echo off
+"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /out:"%~dp0DucConView.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Xaml.dll /r:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\PresentationCore.dll" /r:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" "%~dp0winapp\Program.cs" "%~dp0winapp\UiKit.cs" "%~dp0winapp\Usbmux.cs" "%~dp0winapp\VncClient.cs" "%~dp0winapp\Updater.cs" "%~dp0winapp\DeviceTile.cs" "%~dp0winapp\ZoomForm.cs" "%~dp0winapp\MainForm.cs"
+if %errorlevel% equ 0 (echo Build OK: DucConView.exe) else (pause)
