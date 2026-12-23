@@ -120,8 +120,7 @@ namespace DucConView
         private RoundButton _fltAll, _fltUsb, _fltWifi, _fltOff;
 
         // Sidebar tabs
-        private Button _tabBtnCtrl, _tabBtnConn, _tabBtnSet;
-        private Panel _tabIndCtrl, _tabIndConn, _tabIndSet;
+        private RoundButton _tabBtnCtrl, _tabBtnConn, _tabBtnSet;
         private Panel _tabCtrl, _tabConn, _tabSet;
 
         // Control tab
@@ -272,18 +271,18 @@ namespace DucConView
 
             _btnTopUpdate = new RoundButton
             {
-                Text = "⬆ Cập nhật",
+                Text = "Cập nhật",
                 Left = 690,
                 Top = 8,
-                Width = 96,
+                Width = 84,
                 Height = 25,
                 Radius = 6,
-                FillColor = Theme.Mint,
-                HoverColor = Theme.MintDark,
-                BorderWidth = 0,
-                ForeColor = Theme.MintText,
+                FillColor = Theme.Card,
+                HoverColor = Theme.CardHover,
+                BorderColor = Theme.Border,
+                ForeColor = Theme.Text,
                 Font = new Font("Segoe UI", 8.2f, FontStyle.Bold),
-                Visible = false
+                Visible = true
             };
             _btnTopUpdate.Click += (s, e) =>
             {
@@ -400,18 +399,12 @@ namespace DucConView
             var sep = new Panel { Dock = DockStyle.Left, Width = 1, BackColor = Theme.Border };
             _sidebar.Controls.Add(sep);
 
-            // 3 Tabs header
-            var tabRow = new TableLayoutPanel { Dock = DockStyle.Top, Height = 42, ColumnCount = 3, RowCount = 1, BackColor = Theme.Surface };
-            tabRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
-            tabRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34f));
-            tabRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
-
-            _tabBtnCtrl = MakeTabHeader("Điều khiển", 0, out _tabIndCtrl);
-            _tabBtnConn = MakeTabHeader("Kết nối", 1, out _tabIndConn);
-            _tabBtnSet = MakeTabHeader("Cài đặt", 2, out _tabIndSet);
-            tabRow.Controls.Add(WrapTab(_tabBtnCtrl, _tabIndCtrl), 0, 0);
-            tabRow.Controls.Add(WrapTab(_tabBtnConn, _tabIndConn), 1, 0);
-            tabRow.Controls.Add(WrapTab(_tabBtnSet, _tabIndSet), 2, 0);
+            // 3 Tabs header (explicit coordinates so they are 100% visible)
+            var tabRow = new Panel { Dock = DockStyle.Top, Height = 42, BackColor = Theme.Surface };
+            _tabBtnCtrl = MakeTabHeader("Điều khiển", 0, 12, 88);
+            _tabBtnConn = MakeTabHeader("Kết nối", 1, 106, 88);
+            _tabBtnSet = MakeTabHeader("Cài đặt", 2, 200, 88);
+            tabRow.Controls.AddRange(new Control[] { _tabBtnCtrl, _tabBtnConn, _tabBtnSet });
 
             var tabLine = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Theme.Border };
 
@@ -431,31 +424,20 @@ namespace DucConView
             Controls.Add(_sidebar);
         }
 
-        private Button MakeTabHeader(string text, int idx, out Panel ind)
+        private RoundButton MakeTabHeader(string text, int idx, int left, int width)
         {
-            ind = new Panel { Dock = DockStyle.Bottom, Height = 2, BackColor = Theme.Mint, Visible = idx == 0 };
-            var b = new Button
+            var b = new RoundButton
             {
                 Text = text,
-                Dock = DockStyle.Fill,
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Theme.Surface,
-                ForeColor = Theme.Muted,
-                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
-                Cursor = Cursors.Hand
+                Left = left,
+                Top = 7,
+                Width = width,
+                Height = 28,
+                Radius = 6,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
             };
-            b.FlatAppearance.BorderSize = 0;
-            b.FlatAppearance.MouseOverBackColor = Theme.Card;
             b.Click += (s, e) => SwitchTab(idx);
             return b;
-        }
-
-        private Panel WrapTab(Button b, Panel ind)
-        {
-            var p = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), BackColor = Theme.Surface };
-            p.Controls.Add(b);
-            p.Controls.Add(ind);
-            return p;
         }
 
         private void SwitchTab(int idx)
@@ -463,12 +445,16 @@ namespace DucConView
             _tabCtrl.Visible = idx == 0;
             _tabConn.Visible = idx == 1;
             _tabSet.Visible = idx == 2;
-            _tabBtnCtrl.ForeColor = idx == 0 ? Theme.Mint : Theme.Muted;
-            _tabBtnConn.ForeColor = idx == 1 ? Theme.Mint : Theme.Muted;
-            _tabBtnSet.ForeColor = idx == 2 ? Theme.Mint : Theme.Muted;
-            _tabIndCtrl.Visible = idx == 0;
-            _tabIndConn.Visible = idx == 1;
-            _tabIndSet.Visible = idx == 2;
+            RoundButton[] btns = new[] { _tabBtnCtrl, _tabBtnConn, _tabBtnSet };
+            for (int i = 0; i < 3; i++)
+            {
+                bool on = i == idx;
+                btns[i].FillColor = on ? Theme.Mint : Theme.Card;
+                btns[i].HoverColor = on ? Theme.MintDark : Theme.CardHover;
+                btns[i].ForeColor = on ? Theme.MintText : Theme.Muted;
+                btns[i].BorderColor = on ? Theme.Mint : Theme.Border;
+                btns[i].Invalidate();
+            }
             if (idx == 1) RefreshConnListView();
         }
 
@@ -1693,7 +1679,11 @@ namespace DucConView
                         {
                             _pendingRelease = info;
                             _btnTopUpdate.Text = "⬆ " + info.TagName;
-                            _btnTopUpdate.Visible = true;
+                            _btnTopUpdate.FillColor = Theme.Mint;
+                            _btnTopUpdate.HoverColor = Theme.MintDark;
+                            _btnTopUpdate.ForeColor = Theme.MintText;
+                            _btnTopUpdate.BorderColor = Theme.Mint;
+                            _btnTopUpdate.Invalidate();
                             _lblUpdateStatus.ForeColor = Theme.Mint;
                             _lblUpdateStatus.Text = "Có bản mới " + info.TagName + " (hiện tại v" + Updater.CurrentVersion + ")";
                             if (silent) ShowToast("Có bản cập nhật mới " + info.TagName + "!");
