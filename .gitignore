@@ -1,5 +1,10 @@
 _backup_khac/
+airplay/
+uxplay/
 screenshots/
+.idea/
+DucConView.exe
+report_data.json
 winapp_devices.json
 winapp_settings.json
 *.new

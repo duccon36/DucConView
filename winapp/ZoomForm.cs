@@ -11,13 +11,15 @@ namespace DucConView
         private readonly ScreenCanvas _canvas;
         private readonly System.Windows.Forms.Timer _paintTimer;
         private readonly Action _onClosedRestore;
+        private readonly Action _onPasteTriggered;
         private bool _dragging;
         private int _dragMask;
 
-        public ZoomForm(VncClient client, int largeQuality, Action onClosedRestore)
+        public ZoomForm(VncClient client, int largeQuality, Action onClosedRestore, Action onPasteTriggered = null)
         {
             _client = client;
             _onClosedRestore = onClosedRestore;
+            _onPasteTriggered = onPasteTriggered;
 
             Text = client.Config.Name + " — Màn hình lớn (" + (client.ActiveTransport ?? client.Config.Type).ToUpper() + ")";
             StartPosition = FormStartPosition.CenterParent;
@@ -44,7 +46,7 @@ namespace DucConView
             top.Controls.Add(MakeBtn("Vol +", () => _client.SendHardwareAction("volup")));
             top.Controls.Add(MakeBtn("Dán", () =>
             {
-                try { if (Clipboard.ContainsText()) _client.SendText(Clipboard.GetText(), false); } catch { }
+                try { if (Clipboard.ContainsText()) { if (_onPasteTriggered != null) _onPasteTriggered(); _client.SendText(Clipboard.GetText(), false); } } catch { }
             }));
             top.Controls.Add(MakeBtn("Chụp", () =>
             {
@@ -169,22 +171,29 @@ namespace DucConView
             _client.SendKeyTap(ks);
         }
 
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == (Keys.Control | Keys.V))
+            {
+                try { if (Clipboard.ContainsText()) { if (_onPasteTriggered != null) _onPasteTriggered(); _client.SendText(Clipboard.GetText(), false); } } catch { }
+                return true;
+            }
+            if (keyData == (Keys.Control | Keys.C) || keyData == (Keys.Control | Keys.X))
+            {
+                _client.SendShortcut(keyData == (Keys.Control | Keys.C) ? 'c' : 'x');
+                return true;
+            }
+            if (keyData == (Keys.Control | Keys.A))
+            {
+                _client.SendShortcut('a');
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
         private void OnKeyDown(object s, KeyEventArgs e)
         {
-            if (e.Control && !e.Alt)
-            {
-                if (e.KeyCode == Keys.V)
-                {
-                    try { if (Clipboard.ContainsText()) _client.SendText(Clipboard.GetText(), false); } catch { }
-                    e.Handled = true; e.SuppressKeyPress = true; return;
-                }
-                if (e.KeyCode == Keys.C || e.KeyCode == Keys.X || e.KeyCode == Keys.A)
-                {
-                    _client.SendShortcut(e.KeyCode == Keys.C ? 'c' : (e.KeyCode == Keys.X ? 'x' : 'a'));
-                    e.Handled = true; e.SuppressKeyPress = true; return;
-                }
-                return;
-            }
+            if (e.Control && !e.Alt) return;
             uint ks = 0;
             if (e.KeyCode == Keys.Back) ks = 0xff08;
             else if (e.KeyCode == Keys.Delete) ks = 0xffff;

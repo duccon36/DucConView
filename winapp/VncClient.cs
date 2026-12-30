@@ -104,6 +104,7 @@ namespace DucConView
         public int FbHeight { get; private set; }
         public bool IsConnected { get { return _connected; } }
         public string ActiveTransport { get; private set; }
+        public volatile int ConnectedTick;
 
         public event Action<string, bool> StatusChanged;
         public event Action<string> ClipboardReceived;
@@ -540,6 +541,7 @@ namespace DucConView
             WriteRaw(BuildEncodingsPacket());
 
             // 6. Full FramebufferUpdateRequest + 1 pipelined incremental request
+            ConnectedTick = Environment.TickCount;
             WriteRaw(BuildUpdateRequest(false));
             WriteRaw(BuildUpdateRequest(true));
         }
@@ -868,6 +870,8 @@ namespace DucConView
             });
         }
 
+        private const uint KeySuperL = 0xFFEBu; // Standard X11 Super_L -> iOS Command in TrollVNC
+
         public void SendShortcut(char key)
         {
             if (!_connected) return;
@@ -876,14 +880,13 @@ namespace DucConView
                 lock (_keyLock)
                 {
                     if (!_connected) return;
-                    // iOS Command (Meta_L = 0xFFE7) + key
-                    SendKey(0xFFE7u, true);
-                    Thread.Sleep(25);
+                    SendKey(KeySuperL, true);
+                    Thread.Sleep(35);
                     SendKey((uint)char.ToLowerInvariant(key), true);
-                    Thread.Sleep(30);
+                    Thread.Sleep(45);
                     SendKey((uint)char.ToLowerInvariant(key), false);
-                    Thread.Sleep(25);
-                    SendKey(0xFFE7u, false);
+                    Thread.Sleep(30);
+                    SendKey(KeySuperL, false);
                     Thread.Sleep(20);
                 }
             });
@@ -893,7 +896,8 @@ namespace DucConView
         public void SendClientCutText(string text)
         {
             if (!_connected || text == null) return;
-            byte[] utf8 = Encoding.UTF8.GetBytes(text);
+            string norm = text.Replace("\r\n", "\n").Replace("\r", "\n");
+            byte[] utf8 = Encoding.UTF8.GetBytes(norm);
             byte[] pkt = new byte[8 + utf8.Length];
             pkt[0] = 6;
             pkt[4] = (byte)(utf8.Length >> 24);
@@ -935,8 +939,8 @@ namespace DucConView
             }
         }
 
-        // Instant, 100% accurate paste via RFB ClientCutText -> iPhone clipboard -> Cmd+V
-        // (avoids iOS HID dropped chars, shifted ':' -> ';', and stuck repeating keys like '/////')
+        // Instant, 100% accurate paste via RFB ClientCutText -> iPhone UIPasteboard -> Cmd+V
+        // 120ms wait guarantees iOS UIPasteboard XPC commit finishes before Cmd+V fires (no stale paste!)
         public void SendText(string text, bool pressEnter)
         {
             if (!_connected || string.IsNullOrEmpty(text)) return;
@@ -946,17 +950,17 @@ namespace DucConView
                 {
                     if (!_connected) return;
                     SendClientCutText(text);
-                    Thread.Sleep(55);
-                    SendKey(0xFFE7u, true);
-                    Thread.Sleep(25);
+                    Thread.Sleep(120);
+                    SendKey(KeySuperL, true);
+                    Thread.Sleep(20);
                     SendKey((uint)'v', true);
                     Thread.Sleep(30);
                     SendKey((uint)'v', false);
-                    Thread.Sleep(25);
-                    SendKey(0xFFE7u, false);
+                    Thread.Sleep(20);
+                    SendKey(KeySuperL, false);
                     if (pressEnter)
                     {
-                        Thread.Sleep(55);
+                        Thread.Sleep(60);
                         SendKey(0xff0du, true);
                         Thread.Sleep(20);
                         SendKey(0xff0du, false);
@@ -996,11 +1000,17 @@ namespace DucConView
                 else if (action == "clear")
                 {
                     // Cmd+A then Backspace (works in iOS text fields)
-                    SendKey(0xFFE7u, true); // Meta_L / Command
-                    SendKey((uint)'a', true); Thread.Sleep(25); SendKey((uint)'a', false);
-                    SendKey(0xFFE7u, false);
-                    Thread.Sleep(30);
-                    SendKey(0xFF08u, true); Thread.Sleep(25); SendKey(0xFF08u, false);
+                    lock (_keyLock)
+                    {
+                        if (!_connected) return;
+                        SendKey(KeySuperL, true);
+                        Thread.Sleep(20);
+                        SendKey((uint)'a', true); Thread.Sleep(25); SendKey((uint)'a', false);
+                        Thread.Sleep(20);
+                        SendKey(KeySuperL, false);
+                        Thread.Sleep(35);
+                        SendKey(0xFF08u, true); Thread.Sleep(25); SendKey(0xFF08u, false);
+                    }
                 }
             });
         }

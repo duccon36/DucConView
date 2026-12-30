@@ -133,8 +133,10 @@ namespace DucConView
         private ComboBox _cbTagFilter;
 
         // Connection tab + top quick scan
-        private RoundButton _btnScanUsb, _btnScanWifi, _btnTopScanUsb, _btnTopScanWifi, _btnTopUpdate;
+        private RoundButton _btnScanUsb, _btnScanWifi, _btnTopScanUsb, _btnTopScanWifi, _btnTopAirPlay, _btnTopUpdate;
         private ListView _lvDevices;
+        private readonly List<AirPlayTile> _airPlayTiles = new List<AirPlayTile>();
+        private int _nextAirPlaySlot = 1;
 
         // Updater controls in Settings tab
         private TextBox _txtGhRepo, _txtGhToken;
@@ -146,10 +148,13 @@ namespace DucConView
         private System.Windows.Forms.Timer _paintTimer;
         private System.Windows.Forms.Timer _saveSettingsTimer;
 
-        // Ctrl+Click / Ctrl+Drag
+        // Ctrl+Click / Ctrl+Drag + Clipboard focus tracking
         private bool _ctrlSelecting, _ctrlDragging;
         private Point _ctrlStartScreen;
         private DeviceTile _ctrlStartTile;
+        private DeviceTile _lastFocusedTile;
+        private int _suppressEchoUntilTick;
+        private readonly HashSet<string> _lastPastedTexts = new HashSet<string>();
         private MarqueeOverlay _marquee;
 
         public MainForm()
@@ -269,10 +274,26 @@ namespace DucConView
             };
             _btnTopScanWifi.Click += (s, e) => ScanWifiAsync();
 
+            _btnTopAirPlay = new RoundButton
+            {
+                Text = "+ AirPlay",
+                Left = 690,
+                Top = 8,
+                Width = 74,
+                Height = 25,
+                Radius = 6,
+                FillColor = Color.FromArgb(138, 92, 246),
+                HoverColor = Color.FromArgb(120, 74, 226),
+                BorderWidth = 0,
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI", 8.2f, FontStyle.Bold)
+            };
+            _btnTopAirPlay.Click += (s, e) => AddAirPlayTile();
+
             _btnTopUpdate = new RoundButton
             {
                 Text = "Cập nhật",
-                Left = 690,
+                Left = 770,
                 Top = 8,
                 Width = 84,
                 Height = 25,
@@ -321,12 +342,7 @@ namespace DucConView
                 if (_sidebar.Visible && _tabConn.Visible) RefreshConnListView();
             };
 
-            var searchWrap = new Panel { Width = 200, Height = 26, BackColor = Theme.Card, Padding = new Padding(8, 4, 8, 4) };
-            searchWrap.Paint += (s, e) =>
-            {
-                using (var pen = new Pen(Theme.Border, 1))
-                    e.Graphics.DrawRectangle(pen, 0, 0, searchWrap.Width - 1, searchWrap.Height - 1);
-            };
+            var searchWrap = new RoundBox { Width = 200, Height = 26, Radius = 8, Padding = new Padding(9, 4, 9, 4) };
             _txtSearch = new TextBox
             {
                 Dock = DockStyle.Fill,
@@ -359,7 +375,7 @@ namespace DucConView
             rightFlow.Controls.Add(_btnToggleSide);
             rightFlow.Controls.Add(searchWrap);
 
-            top.Controls.AddRange(new Control[] { lblBrand, _lblTopOnline, lblPipe, _fltAll, _fltUsb, _fltWifi, _fltOff, lblPipe2, _btnTopScanUsb, _btnTopScanWifi, _btnTopUpdate, rightFlow, line });
+            top.Controls.AddRange(new Control[] { lblBrand, _lblTopOnline, lblPipe, _fltAll, _fltUsb, _fltWifi, _fltOff, lblPipe2, _btnTopScanUsb, _btnTopScanWifi, _btnTopAirPlay, _btnTopUpdate, rightFlow, line });
             Controls.Add(top);
             UpdateFilterPillStyles();
         }
@@ -511,12 +527,7 @@ namespace DucConView
 
             // Gửi văn bản
             var lTxt = MakeSectionHdr("💬  Gửi văn bản", 254);
-            var txtWrap = new Panel { Left = 14, Top = 280, Width = 230, Height = 34, BackColor = Theme.Card, Padding = new Padding(8, 8, 8, 6) };
-            txtWrap.Paint += (s, e) =>
-            {
-                using (var pen = new Pen(Theme.Border, 1))
-                    e.Graphics.DrawRectangle(pen, 0, 0, txtWrap.Width - 1, txtWrap.Height - 1);
-            };
+            var txtWrap = new RoundBox { Left = 14, Top = 280, Width = 230, Height = 34, Radius = 8, Padding = new Padding(9, 8, 9, 6) };
             _txtInput = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, BackColor = Theme.Card, ForeColor = Theme.Text, Font = new Font("Segoe UI", 9f) };
             var lblInPh = new Label { Text = "Nhập nội dung...", Left = 8, Top = 8, AutoSize = true, ForeColor = Theme.Muted, BackColor = Theme.Card, Cursor = Cursors.IBeam };
             lblInPh.Click += (s, e) => _txtInput.Focus();
@@ -630,23 +641,32 @@ namespace DucConView
         {
             var p = new Panel { Dock = DockStyle.Fill, Padding = new Padding(14), BackColor = Theme.Surface };
 
-            var topBox = new Panel { Dock = DockStyle.Top, Height = 128, BackColor = Theme.Surface };
+            var topBox = new Panel { Dock = DockStyle.Top, Height = 166, BackColor = Theme.Surface };
             _btnScanUsb = new RoundButton { Text = "🔌 Quét USB", Left = 0, Top = 0, Width = 132, Height = 34, Radius = 8, FillColor = Theme.UsbBlue, HoverColor = Color.FromArgb(30, 108, 230), BorderWidth = 0, ForeColor = Color.White };
             _btnScanUsb.Click += (s, e) => ScanUsbAsync();
 
             _btnScanWifi = new RoundButton { Text = "🔍 Quét Wi-Fi", Left = 140, Top = 0, Width = 134, Height = 34, Radius = 8, FillColor = Theme.Mint, HoverColor = Theme.MintDark, BorderWidth = 0, ForeColor = Theme.MintText };
             _btnScanWifi.Click += (s, e) => ScanWifiAsync();
 
-            var bAdd = new RoundButton { Text = "+ Thêm IP thủ công", Left = 0, Top = 42, Width = 274, Height = 32, Radius = 8 };
+            var bAirPlay = new RoundButton { Text = "📡 +1 AirPlay", Left = 0, Top = 42, Width = 92, Height = 32, Radius = 8, FillColor = Color.FromArgb(138, 92, 246), HoverColor = Color.FromArgb(120, 74, 226), BorderWidth = 0, ForeColor = Color.White, Font = new Font("Segoe UI", 8.2f, FontStyle.Bold) };
+            bAirPlay.Click += (s, e) => AddAirPlayTile();
+
+            var bAirPlay5 = new RoundButton { Text = "+5 AirPlay", Left = 96, Top = 42, Width = 80, Height = 32, Radius = 8, FillColor = Color.FromArgb(110, 72, 210), HoverColor = Color.FromArgb(95, 58, 195), BorderWidth = 0, ForeColor = Color.White, Font = new Font("Segoe UI", 8.2f, FontStyle.Bold) };
+            bAirPlay5.Click += (s, e) => { for (int i = 0; i < 5; i++) AddAirPlayTile(); };
+
+            var bCloseAp = new RoundButton { Text = "✕ Đóng AP", Left = 180, Top = 42, Width = 94, Height = 32, Radius = 8, Font = new Font("Segoe UI", 8.2f) };
+            bCloseAp.Click += (s, e) => CloseAllAirPlayTiles();
+
+            var bAdd = new RoundButton { Text = "+ Thêm IP thủ công", Left = 0, Top = 82, Width = 274, Height = 32, Radius = 8 };
             bAdd.Click += (s, e) => AddManualDialog();
 
-            var bRcAll = new RoundButton { Text = "⟳ Nối lại tất cả", Left = 0, Top = 82, Width = 132, Height = 30, Radius = 8, Font = new Font("Segoe UI", 8.2f) };
+            var bRcAll = new RoundButton { Text = "⟳ Nối lại tất cả", Left = 0, Top = 122, Width = 132, Height = 30, Radius = 8, Font = new Font("Segoe UI", 8.2f) };
             bRcAll.Click += (s, e) => { foreach (var t in _tiles) t.Client.ReconnectNow(); ShowToast("Đang kết nối lại tất cả máy"); };
 
-            var bRmOff = new RoundButton { Text = "🗑 Xoá máy offline", Left = 140, Top = 82, Width = 134, Height = 30, Radius = 8, Font = new Font("Segoe UI", 8.2f) };
+            var bRmOff = new RoundButton { Text = "🗑 Xoá máy offline", Left = 140, Top = 122, Width = 134, Height = 30, Radius = 8, Font = new Font("Segoe UI", 8.2f) };
             bRmOff.Click += (s, e) => RemoveOfflineDevices();
 
-            topBox.Controls.AddRange(new Control[] { _btnScanUsb, _btnScanWifi, bAdd, bRcAll, bRmOff });
+            topBox.Controls.AddRange(new Control[] { _btnScanUsb, _btnScanWifi, bAirPlay, bAirPlay5, bCloseAp, bAdd, bRcAll, bRmOff });
 
             _lvDevices = new ListView
             {
@@ -773,16 +793,6 @@ namespace DucConView
             _leftArea = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg };
 
             _grid = new SmoothFlowPanel { Dock = DockStyle.Fill };
-            _grid.MouseDown += (s, e) =>
-            {
-                if (e.Button != MouseButtons.Left || (Control.ModifierKeys & Keys.Control) != 0) return;
-                bool anySel = false;
-                foreach (var t in _tiles) if (t.Visible && t.IsSelected) { anySel = true; break; }
-                if (!anySel) return;
-                SetAllSelected(false);
-                SetSync(false, false);
-                ShowToast("Đã bỏ chọn tất cả máy");
-            };
 
             _leftArea.Controls.Add(_grid);
             Controls.Add(_leftArea);
@@ -842,6 +852,12 @@ namespace DucConView
             _lblToast.Text = msg;
             _lblToast.Visible = true;
             _lblToast.BringToFront();
+            using (var p = Theme.RoundRect(new Rectangle(0, 0, _lblToast.Width, _lblToast.Height), 14))
+            {
+                var old = _lblToast.Region;
+                _lblToast.Region = new Region(p);
+                if (old != null) old.Dispose();
+            }
             int areaW = _leftArea.Width;
             _lblToast.Left = Math.Max(14, (areaW - _lblToast.Width) / 2);
             _lblToast.Top = Height - _lblToast.Height - 76;
@@ -891,6 +907,7 @@ namespace DucConView
             if (_grid.IsHandleCreated) SendMessage(_grid.Handle, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
             _grid.SuspendLayout();
             for (int i = 0; i < _tiles.Count; i++) _tiles[i].ApplySize(next);
+            for (int i = 0; i < _airPlayTiles.Count; i++) if (!_airPlayTiles[i].IsDisposed) _airPlayTiles[i].ApplySize(next);
             _grid.ResumeLayout(true);
             if (_grid.IsHandleCreated) SendMessage(_grid.Handle, WM_SETREDRAW, (IntPtr)1, IntPtr.Zero);
             if (_grid.IsHandleCreated) RedrawWindow(_grid.Handle, IntPtr.Zero, IntPtr.Zero, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
@@ -901,14 +918,105 @@ namespace DucConView
         {
             bool inText = (_txtInput != null && _txtInput.Focused) || (_txtSearch != null && _txtSearch.Focused)
                 || (_txtGhRepo != null && _txtGhRepo.Focused) || (_txtGhToken != null && _txtGhToken.Focused);
-            if (keyData == (Keys.Control | Keys.A) && !inText)
+            if (inText) return base.ProcessCmdKey(ref msg, keyData);
+
+            if (keyData == (Keys.Control | Keys.A))
             {
                 SetAllSelected(true);
                 SetSync(true, false);
                 ShowToast("Đã chọn tất cả " + VisibleTileCount() + " máy · Đồng bộ BẬT");
                 return true;
             }
+            if (keyData == (Keys.Control | Keys.V) && !_togViewOnly.Checked)
+            {
+                HandleGlobalPaste();
+                return true;
+            }
+            if ((keyData == (Keys.Control | Keys.C) || keyData == (Keys.Control | Keys.X)) && !_togViewOnly.Checked)
+            {
+                HandleGlobalCopyOrCut(keyData == (Keys.Control | Keys.C) ? 'c' : 'x');
+                return true;
+            }
             return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private List<DeviceTile> ResolveShortcutTargets()
+        {
+            var targets = new List<DeviceTile>();
+            if (_syncOn)
+            {
+                for (int i = 0; i < _tiles.Count; i++)
+                {
+                    var t = _tiles[i];
+                    if (t.Visible && t.IsSelected && t.Client.IsConnected) targets.Add(t);
+                }
+            }
+            else if (_lastFocusedTile != null && !_lastFocusedTile.IsDisposed && _lastFocusedTile.Visible && _lastFocusedTile.Client.IsConnected)
+            {
+                targets.Add(_lastFocusedTile);
+            }
+            else
+            {
+                for (int i = 0; i < _tiles.Count; i++)
+                {
+                    var t = _tiles[i];
+                    if (t.Visible && t.IsSelected && t.Client.IsConnected) targets.Add(t);
+                }
+            }
+            return targets;
+        }
+
+        private void MarkPastedEcho(params string[] texts)
+        {
+            lock (_lastPastedTexts)
+            {
+                _lastPastedTexts.Clear();
+                if (texts != null)
+                {
+                    for (int i = 0; i < texts.Length; i++)
+                    {
+                        if (!string.IsNullOrEmpty(texts[i]))
+                            _lastPastedTexts.Add(texts[i].Replace("\r\n", "\n").Replace('\r', '\n'));
+                    }
+                }
+            }
+            _suppressEchoUntilTick = Environment.TickCount + 2000;
+        }
+
+        private void HandleGlobalPaste()
+        {
+            string txt = "";
+            try { if (Clipboard.ContainsText()) txt = Clipboard.GetText(); } catch { }
+            if (string.IsNullOrEmpty(txt)) { ShowToast("Clipboard máy tính đang trống"); return; }
+            var targets = ResolveShortcutTargets();
+            if (targets.Count == 0) { ShowToast("Chưa chọn máy nào để dán"); return; }
+            // Suppress ONLY exact echo of what we just pasted (never drops new text copied on iPhone)
+            MarkPastedEcho(txt);
+            for (int i = 0; i < targets.Count; i++) targets[i].Client.SendText(txt, false);
+            ShowToast("Đã dán (Ctrl+V) vào " + targets.Count + " máy");
+        }
+
+        private void HandleGlobalCopyOrCut(char ch)
+        {
+            var targets = ResolveShortcutTargets();
+            if (targets.Count == 0) { ShowToast("Chưa chọn máy nào để copy"); return; }
+            _suppressEchoUntilTick = 0;
+            DeviceTile primary = (_lastFocusedTile != null && targets.Contains(_lastFocusedTile)) ? _lastFocusedTile : targets[0];
+            for (int i = 0; i < targets.Count; i++) targets[i].Client.SendShortcut(ch);
+            ShowToast(ch == 'c'
+                ? "Đang copy (Ctrl+C) từ " + primary.Config.Name + "..."
+                : "Đã cắt (Ctrl+X) trên " + targets.Count + " máy");
+        }
+
+        private bool IsPointOnAirPlayTile(Point screenPt)
+        {
+            for (int i = 0; i < _airPlayTiles.Count; i++)
+            {
+                var t = _airPlayTiles[i];
+                if (!t.Visible || !t.IsHandleCreated) continue;
+                if (t.RectangleToScreen(t.ClientRectangle).Contains(screenPt)) return true;
+            }
+            return false;
         }
 
         private DeviceTile TileAtScreenPoint(Point screenPt)
@@ -948,6 +1056,18 @@ namespace DucConView
                     ? "Đã chọn " + _ctrlStartTile.Config.Name + " (" + selCount + " máy đồng bộ)"
                     : "Đã bỏ chọn " + _ctrlStartTile.Config.Name + " (còn " + selCount + " máy)");
             }
+            else
+            {
+                // Plain left-click on empty background -> deselect all
+                bool anySel = false;
+                foreach (var t in _tiles) if (t.Visible && t.IsSelected) { anySel = true; break; }
+                if (anySel)
+                {
+                    SetAllSelected(false);
+                    SetSync(false, false);
+                    ShowToast("Đã bỏ chọn tất cả máy");
+                }
+            }
             _ctrlStartTile = null;
         }
 
@@ -968,16 +1088,21 @@ namespace DucConView
                 return true;
             }
 
-            if (m.Msg == WM_LBUTTONDOWN && (Control.ModifierKeys & Keys.Control) != 0)
+            if (m.Msg == WM_LBUTTONDOWN)
             {
                 if (!Visible || ActiveForm != this) return false;
                 Point sp = Cursor.Position;
                 if (!_grid.RectangleToScreen(_grid.ClientRectangle).Contains(sp)) return false;
 
+                bool ctrlHeld = (Control.ModifierKeys & Keys.Control) != 0;
+                DeviceTile hit = TileAtScreenPoint(sp);
+                // Don't swallow clicks on AirPlay tiles or regular tiles when Ctrl is not held
+                if (!ctrlHeld && (hit != null || IsPointOnAirPlayTile(sp))) return false;
+
                 _ctrlSelecting = true;
                 _ctrlDragging = false;
                 _ctrlStartScreen = sp;
-                _ctrlStartTile = TileAtScreenPoint(sp);
+                _ctrlStartTile = ctrlHeld ? hit : null;
                 return true;
             }
             if (m.Msg == WM_MOUSEMOVE && _ctrlSelecting)
@@ -1071,9 +1196,8 @@ namespace DucConView
             tile.IsClickToZoom = () => _togClickZoom.Checked;
             tile.SyncPointer += OnSyncPointer;
             tile.SyncKeyTap += OnSyncKeyTap;
-            tile.SyncPaste += OnSyncPaste;
-            tile.SyncShortcut += OnSyncShortcut;
-            tile.Client.ClipboardReceived += OnRemoteClipboard;
+            tile.TileFocused += t => _lastFocusedTile = t;
+            tile.Client.ClipboardReceived += txt => OnRemoteClipboard(tile.Client, txt);
             tile.NavClicked += OnNavClicked;
             tile.ZoomClicked += OnZoomClicked;
             tile.EditClicked += OnEditClicked;
@@ -1091,7 +1215,7 @@ namespace DucConView
             {
                 _zoomForms.Remove(tile.Config.Id);
                 if (!tile.IsDisposed) tile.Client.SetQuality(_slSmallQ.Value);
-            });
+            }, () => { try { if (Clipboard.ContainsText()) MarkPastedEcho(Clipboard.GetText()); } catch { } });
             _zoomForms[tile.Config.Id] = zf;
             zf.Show(this);
         }
@@ -1155,45 +1279,30 @@ namespace DucConView
             }
         }
 
-        private void OnSyncPaste(DeviceTile src, string text)
+        private void OnRemoteClipboard(VncClient src, string text)
         {
-            int n = 1;
-            if (_syncOn && src.IsSelected)
+            if (IsDisposed || !IsHandleCreated || string.IsNullOrEmpty(text)) return;
+            // Ignore initial clipboard dump right after connect/reconnect (600ms)
+            if (unchecked(Environment.TickCount - src.ConnectedTick) < 600) return;
+            // Ignore ONLY exact echo of text we just pasted from PC -> iPhone
+            if ((int)(_suppressEchoUntilTick - Environment.TickCount) > 0)
             {
-                for (int i = 0; i < _tiles.Count; i++)
+                string norm = text.Replace("\r\n", "\n").Replace('\r', '\n');
+                lock (_lastPastedTexts)
                 {
-                    var o = _tiles[i];
-                    if (o == src || !o.Visible || !o.IsSelected || !o.Client.IsConnected) continue;
-                    o.Client.SendText(text, false);
-                    n++;
+                    if (_lastPastedTexts.Contains(norm)) return;
                 }
             }
-            ShowToast("Đã dán (Ctrl+V) vào " + n + " máy");
-        }
-
-        private void OnSyncShortcut(DeviceTile src, char ch)
-        {
-            if (_syncOn && src.IsSelected)
-            {
-                for (int i = 0; i < _tiles.Count; i++)
-                {
-                    var o = _tiles[i];
-                    if (o == src || !o.Visible || !o.IsSelected || !o.Client.IsConnected) continue;
-                    o.Client.SendShortcut(ch);
-                }
-            }
-            if (ch == 'c') ShowToast("Đã gửi lệnh Copy (Ctrl+C)");
-            else if (ch == 'x') ShowToast("Đã gửi lệnh Cut (Ctrl+X)");
-        }
-
-        private void OnRemoteClipboard(string text)
-        {
-            if (IsDisposed || !IsHandleCreated) return;
             try
             {
                 BeginInvoke((Action)(() =>
                 {
-                    try { Clipboard.SetText(text); } catch { }
+                    try
+                    {
+                        Clipboard.SetDataObject(text, true, 10, 40);
+                        ShowToast("Đã copy từ " + src.Config.Name + " → PC (" + text.Length + " ký tự)");
+                    }
+                    catch { }
                 }));
             }
             catch { }
@@ -1240,9 +1349,50 @@ namespace DucConView
             string txt = "";
             try { if (Clipboard.ContainsText()) txt = Clipboard.GetText(); } catch { }
             if (string.IsNullOrEmpty(txt)) { ShowToast("Clipboard đang trống"); return; }
-            int n = 0;
-            foreach (var t in _tiles) if (t.Visible && t.IsSelected && t.Client.IsConnected) { t.Client.SendText(txt, false); n++; }
-            ShowToast("Đã dán chữ tới " + n + " máy");
+
+            var targets = new List<DeviceTile>();
+            for (int i = 0; i < _tiles.Count; i++)
+            {
+                var t = _tiles[i];
+                if (t.Visible && t.IsSelected && t.Client.IsConnected) targets.Add(t);
+            }
+            if (targets.Count == 0) { ShowToast("Chưa chọn máy nào để dán"); return; }
+
+            // Split into non-empty lines (handles Excel/Sheets trailing \r\n cleanly)
+            var rawLines = txt.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            var lines = new List<string>();
+            for (int i = 0; i < rawLines.Length; i++)
+            {
+                string line = rawLines[i].Trim();
+                if (line.Length > 0) lines.Add(line);
+            }
+            if (lines.Count == 0) { ShowToast("Clipboard không có nội dung"); return; }
+
+            // Suppress ONLY exact echo of lines we are about to paste
+            MarkPastedEcho(lines.ToArray());
+
+            // Multi-line + multiple selected devices -> distribute 1 line per device in order (like iOSView)
+            if (lines.Count > 1 && targets.Count > 1)
+            {
+                int count = Math.Min(lines.Count, targets.Count);
+                for (int i = 0; i < count; i++)
+                    targets[i].Client.SendText(lines[i], false);
+
+                if (lines.Count < targets.Count)
+                    ShowToast("Đã dán " + count + " dòng vào " + count + "/" + targets.Count + " máy đầu");
+                else if (lines.Count > targets.Count)
+                    ShowToast("Đã dán " + count + " dòng vào " + count + " máy (dư " + (lines.Count - count) + " dòng)");
+                else
+                    ShowToast("Đã dán theo thứ tự " + count + " dòng → " + count + " máy");
+            }
+            else
+            {
+                // Single line (e.g. 1 Excel cell) or single target -> paste directly
+                string toSend = lines.Count == 1 ? lines[0] : txt;
+                for (int i = 0; i < targets.Count; i++)
+                    targets[i].Client.SendText(toSend, false);
+                ShowToast("Đã dán chữ tới " + targets.Count + " máy");
+            }
         }
 
         private void ScreenshotSelected()
@@ -1266,6 +1416,7 @@ namespace DucConView
             string txt = _txtInput.Text;
             if (string.IsNullOrEmpty(txt)) return;
             _txtInput.Text = "";
+            MarkPastedEcho(txt);
             int n = 0;
             foreach (var t in _tiles) if (t.Visible && t.IsSelected && t.Client.IsConnected) { t.Client.SendText(txt, true); n++; }
             ShowToast("Đã gửi văn bản tới " + n + " máy");
@@ -1647,6 +1798,37 @@ namespace DucConView
             }
         }
 
+        private void AddAirPlayTile()
+        {
+            int slot = _nextAirPlaySlot++;
+            var tile = new AirPlayTile(slot, _slSize.Value);
+            tile.CloseClicked += t =>
+            {
+                _airPlayTiles.Remove(t);
+                _grid.Controls.Remove(t);
+                t.Dispose();
+                if (_airPlayTiles.Count == 0) _nextAirPlaySlot = 1;
+                ShowToast("Đã đóng " + t.ReceiverName);
+            };
+            _airPlayTiles.Add(tile);
+            _grid.Controls.Add(tile);
+            _grid.ScrollControlIntoView(tile);
+            ShowToast("Đã thêm " + tile.ReceiverName + " (" + _airPlayTiles.Count + " ô AirPlay)");
+        }
+
+        private void CloseAllAirPlayTiles()
+        {
+            int n = _airPlayTiles.Count;
+            foreach (var t in new List<AirPlayTile>(_airPlayTiles))
+            {
+                _grid.Controls.Remove(t);
+                t.Dispose();
+            }
+            _airPlayTiles.Clear();
+            _nextAirPlaySlot = 1;
+            ShowToast("Đã đóng " + n + " ô AirPlay");
+        }
+
         private void CheckForUpdatesAsync(bool silent)
         {
             string repo = (_settings.GithubRepo ?? "").Trim();
@@ -1769,6 +1951,7 @@ namespace DucConView
             _saveSettingsTimer.Stop();
             SaveSettings();
             timeEndPeriod(1);
+            CloseAllAirPlayTiles();
             foreach (var zf in new List<ZoomForm>(_zoomForms.Values)) if (!zf.IsDisposed) zf.Close();
             foreach (var t in _tiles) t.Dispose();
             _tiles.Clear();

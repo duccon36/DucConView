@@ -52,8 +52,10 @@ namespace DucConView
                 if (ShowOverlayStat && !string.IsNullOrEmpty(StatText))
                 {
                     int h = 18;
-                    var r = new Rectangle(4, Height - h - 4, Width - 8, h);
-                    e.Graphics.FillRectangle(BrushStatBg, r);
+                    var r = new Rectangle(6, Height - h - 5, Width - 12, h);
+                    e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (var p = Theme.RoundRect(r, 9))
+                        e.Graphics.FillPath(BrushStatBg, p);
                     e.Graphics.DrawString(StatText, FontStat, BrushStatFg, r, SfCenter);
                 }
             }
@@ -71,9 +73,9 @@ namespace DucConView
         public bool IsSelected;
         public bool IsUsb = true;
         public bool IsOnline;
+        private bool _hoverDots;
         public event Action ToggleSelected;
         public event Action MenuClicked;
-        public event Action TitleDoubleClicked;
 
         private static readonly Font FontTitle = new Font("Segoe UI", 8.8f, FontStyle.Bold);
         private static readonly Font FontBadge = new Font("Segoe UI", 7.2f, FontStyle.Bold);
@@ -84,23 +86,31 @@ namespace DucConView
         public TileHeader()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            Height = 26;
+            Height = 28;
             BackColor = Theme.Card;
             Cursor = Cursors.Hand;
         }
 
-        protected override void OnMouseDown(MouseEventArgs e)
+        protected override void OnMouseMove(MouseEventArgs e)
         {
-            if (e.Button != MouseButtons.Left) return;
-            if (e.X >= Width - 26) { if (MenuClicked != null) MenuClicked(); return; }
-            if (e.X <= 24) { if (ToggleSelected != null) ToggleSelected(); return; }
-            base.OnMouseDown(e);
+            bool h = e.X >= Width - 42;
+            if (h != _hoverDots) { _hoverDots = h; Invalidate(); }
+            base.OnMouseMove(e);
         }
 
-        protected override void OnDoubleClick(EventArgs e)
+        protected override void OnMouseLeave(EventArgs e)
         {
-            if (TitleDoubleClicked != null) TitleDoubleClicked();
-            base.OnDoubleClick(e);
+            if (_hoverDots) { _hoverDots = false; Invalidate(); }
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Right) { if (MenuClicked != null) MenuClicked(); return; }
+            if (e.Button != MouseButtons.Left) return;
+            if (e.X >= Width - 42) { if (MenuClicked != null) MenuClicked(); return; }
+            if (e.X <= 26) { if (ToggleSelected != null) ToggleSelected(); return; }
+            base.OnMouseDown(e);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -139,13 +149,19 @@ namespace DucConView
                 g.DrawString(IsUsb ? "USB" : "Wi-Fi", FontBadge, br, badgeRect, SfCenter);
 
             // Title
-            var titleRect = new Rectangle(62, 2, Math.Max(20, Width - 88), 22);
+            var titleRect = new Rectangle(62, 3, Math.Max(20, Width - 104), 22);
             using (var br = new SolidBrush(IsOnline ? Theme.Text : Theme.Muted))
                 g.DrawString(Title, FontTitle, br, titleRect, SfLeft);
 
-            // "..." button on right
-            var dotsRect = new Rectangle(Width - 24, 1, 20, 22);
-            using (var br = new SolidBrush(Theme.Muted))
+            // "..." button shifted inside rounded corner with hover highlight
+            var dotsRect = new Rectangle(Width - 38, 4, 30, 20);
+            if (_hoverDots)
+            {
+                using (var p = Theme.RoundRect(dotsRect, 5))
+                using (var brH = new SolidBrush(Theme.CardHover))
+                    g.FillPath(brH, p);
+            }
+            using (var br = new SolidBrush(_hoverDots ? Theme.Text : Theme.Muted))
                 g.DrawString("•••", FontDots, br, dotsRect, SfCenter);
         }
     }
@@ -175,8 +191,7 @@ namespace DucConView
 
         public event Action<DeviceTile, double, double, int, bool> SyncPointer;
         public event Action<DeviceTile, uint> SyncKeyTap;
-        public event Action<DeviceTile, string> SyncPaste;
-        public event Action<DeviceTile, char> SyncShortcut;
+        public event Action<DeviceTile> TileFocused;
         public event Action<DeviceTile, string> NavClicked;
         public event Action<DeviceTile> ZoomClicked;
         public event Action<DeviceTile> EditClicked;
@@ -203,15 +218,16 @@ namespace DucConView
             Client = new VncClient(cfg);
             Client.SetQuality(quality);
 
-            Padding = new Padding(2);
+            Padding = new Padding(3);
             Margin = new Padding(5);
             BackColor = Theme.Border;
+            SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer, true);
 
             // Context menu for "..." button
             _menu = new ContextMenuStrip();
             _menu.BackColor = Theme.Surface;
             _menu.ForeColor = Theme.Text;
-            _menu.Items.Add("⤢  Phóng to màn hình", null, (s, e) => { if (ZoomClicked != null) ZoomClicked(this); });
+            _menu.Items.Add("⤢  Phóng to máy này", null, (s, e) => { if (ZoomClicked != null) ZoomClicked(this); });
             _menu.Items.Add("⟳  Kết nối lại", null, (s, e) => Client.ReconnectNow());
             _menu.Items.Add("✎  Sửa tên / nhãn / IP", null, (s, e) => { if (EditClicked != null) EditClicked(this); });
             _menu.Items.Add(new ToolStripSeparator());
@@ -220,7 +236,6 @@ namespace DucConView
             // Top header
             _header = new TileHeader { Dock = DockStyle.Top, IsSelected = _selected, IsUsb = cfg.Type == "usb", Title = cfg.Name };
             _header.ToggleSelected += () => IsSelected = !IsSelected;
-            _header.TitleDoubleClicked += () => { if (ZoomClicked != null) ZoomClicked(this); };
             _header.MenuClicked += () => _menu.Show(_header, new Point(_header.Width - 130, 22));
 
             // Bottom 3-button nav bar
@@ -243,7 +258,6 @@ namespace DucConView
             _canvas.MouseUp += OnCanvasMouseUp;
             _canvas.MouseCaptureChanged += (s, e) => { if (!_canvas.Capture && _dragging) { _dragging = false; _dragMask = 0; } };
             _canvas.MouseWheel += OnCanvasMouseWheel;
-            _canvas.DoubleClick += (s, e) => { if (IsClickToZoom == null || !IsClickToZoom()) { if (ZoomClicked != null) ZoomClicked(this); } };
             _canvas.KeyPress += OnCanvasKeyPress;
             _canvas.KeyDown += OnCanvasKeyDown;
 
@@ -298,14 +312,28 @@ namespace DucConView
             _header.Invalidate();
         }
 
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            if (Width > 10 && Height > 10)
+            {
+                using (var p = Theme.RoundRect(new Rectangle(0, 0, Width, Height), 12))
+                {
+                    var old = Region;
+                    Region = new Region(p);
+                    if (old != null) old.Dispose();
+                }
+            }
+        }
+
         public void ApplySize(int width)
         {
             _tileWidth = width;
             int fbW = Client.FbWidth > 0 ? Client.FbWidth : 376;
             int fbH = Client.FbHeight > 0 ? Client.FbHeight : 669;
-            int innerW = width - 4;
+            int innerW = width - 6;
             int screenH = (int)Math.Round(innerW * (double)fbH / fbW);
-            var target = new Size(width, screenH + _header.Height + _nav.Height + 4);
+            var target = new Size(width, screenH + _header.Height + _nav.Height + 6);
             if (Size != target) Size = target;
         }
 
@@ -384,6 +412,7 @@ namespace DucConView
         private void OnCanvasMouseDown(object sender, MouseEventArgs e)
         {
             _canvas.Focus();
+            if (TileFocused != null) TileFocused(this);
             if ((Control.ModifierKeys & Keys.Control) != 0) return;
             if (e.Button == MouseButtons.Left && IsClickToZoom != null && IsClickToZoom())
             {
@@ -458,32 +487,8 @@ namespace DucConView
         private void OnCanvasKeyDown(object sender, KeyEventArgs e)
         {
             if (ViewOnly()) return;
-            if (e.Control && !e.Alt)
-            {
-                if (e.KeyCode == Keys.V)
-                {
-                    string txt = "";
-                    try { if (Clipboard.ContainsText()) txt = Clipboard.GetText(); } catch { }
-                    if (!string.IsNullOrEmpty(txt))
-                    {
-                        Client.SendText(txt, false);
-                        if (SyncPaste != null) SyncPaste(this, txt);
-                    }
-                    e.Handled = true;
-                    e.SuppressKeyPress = true;
-                    return;
-                }
-                if (e.KeyCode == Keys.C || e.KeyCode == Keys.X)
-                {
-                    char ch = e.KeyCode == Keys.C ? 'c' : 'x';
-                    Client.SendShortcut(ch);
-                    if (SyncShortcut != null) SyncShortcut(this, ch);
-                    e.Handled = true;
-                    e.SuppressKeyPress = true;
-                    return;
-                }
-                return;
-            }
+            // Ctrl+C / Ctrl+V / Ctrl+X / Ctrl+A are handled globally by MainForm.ProcessCmdKey
+            if (e.Control && !e.Alt) return;
             uint ks = 0;
             if (e.KeyCode == Keys.Back) ks = 0xff08;
             else if (e.KeyCode == Keys.Delete) ks = 0xffff;

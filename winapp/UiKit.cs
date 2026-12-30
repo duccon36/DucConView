@@ -35,6 +35,30 @@ namespace DucConView
         }
     }
 
+    public class RoundBox : Panel
+    {
+        public int Radius = 8;
+        public Color FillColor = Theme.Card;
+        public Color BorderColor = Theme.Border;
+
+        public RoundBox()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = Theme.Surface;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (var p = Theme.RoundRect(r, Radius))
+            {
+                using (var br = new SolidBrush(FillColor)) e.Graphics.FillPath(br, p);
+                using (var pen = new Pen(BorderColor, 1)) e.Graphics.DrawPath(pen, p);
+            }
+        }
+    }
+
     public class RoundButton : Control
     {
         public int Radius = 8;

@@ -20,7 +20,7 @@ namespace DucConView
 
     public static class Updater
     {
-        public const string CurrentVersion = "2.1.1";
+        public const string CurrentVersion = "2.1.2";
 
         static Updater()
         {
